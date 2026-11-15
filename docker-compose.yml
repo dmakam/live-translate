@@ -1,3 +1,4 @@
+# Live Translate - designed and built by Satyasai Dhiraj Makam (https://www.linkedin.com/in/dhirajmakam/). MIT License, see LICENSE.
 services:
   live-translate:
     build: .

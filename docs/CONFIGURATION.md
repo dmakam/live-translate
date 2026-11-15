@@ -93,3 +93,6 @@ when the event link expires.
 
 Create the new key, put it in `.env`, restart the app, check with the tests above, then delete the
 old key at the provider.
+
+---
+Live Translate is designed and built by [Satyasai Dhiraj Makam](https://www.linkedin.com/in/dhirajmakam/). MIT License.

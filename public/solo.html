@@ -1,6 +1,8 @@
 <!DOCTYPE html>
+<!-- Live Translate - designed and built by Satyasai Dhiraj Makam (https://www.linkedin.com/in/dhirajmakam/). MIT License, see LICENSE. -->
 <html lang="en">
 <head>
+<meta name="author" content="Satyasai Dhiraj Makam">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Translate on my screen &middot; Live Translate</title>
@@ -10,6 +12,7 @@
   #feed { padding: 6px 4px 30vh; min-height: 0; }
   .side { display: grid; gap: 22px; align-content: start; }
 </style>
+<style>.credit{text-align:center;font-size:13px;color:var(--mute,#8b93b8);padding:18px 12px 24px}.credit a{color:inherit}</style>
 </head>
 <body>
 <header class="topbar">
@@ -160,5 +163,6 @@ $('#size').oninput = (e) => document.documentElement.style.setProperty('--fs', e
 $('#hiBtn').onclick = () => { document.body.classList.toggle('show-hi'); $('#hiBtn').classList.toggle('on'); };
 $('#dl').onclick = () => download('transcript.txt', transcriptText(lines));
 </script>
+<div class="credit">Live Translate &middot; designed and built by <a href="https://www.linkedin.com/in/dhirajmakam/" target="_blank" rel="noopener">Satyasai Dhiraj Makam</a></div>
 </body>
 </html>

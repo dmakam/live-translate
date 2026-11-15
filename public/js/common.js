@@ -1,3 +1,4 @@
+// Live Translate - designed and built by Satyasai Dhiraj Makam (https://www.linkedin.com/in/dhirajmakam/). MIT License, see LICENSE.
 // Shared pieces: audio capture + Hindi speech recognition, translation, read-aloud, level meter.
 
 export const $ = (s, el = document) => el.querySelector(s);

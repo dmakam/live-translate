@@ -106,3 +106,6 @@ one. Server-only changes do not reload pages. The organiser page never reloads i
 - The Cloudflare *publish* URL goes only to the organiser page; listeners get the *play* URL.
 - Per-IP and daily limits protect the Claude/voice keys from abuse of the public endpoints.
 - No user accounts or personal data are stored. Transcripts exist in memory only during the event.
+
+---
+Live Translate is designed and built by [Satyasai Dhiraj Makam](https://www.linkedin.com/in/dhirajmakam/). MIT License.

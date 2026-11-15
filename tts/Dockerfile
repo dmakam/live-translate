@@ -1,3 +1,4 @@
+# Live Translate - designed and built by Satyasai Dhiraj Makam (https://www.linkedin.com/in/dhirajmakam/). MIT License, see LICENSE.
 FROM python:3.12-slim
 RUN pip install --no-cache-dir kokoro-onnx==0.6.1 soundfile==0.14.0 onnxruntime==1.29.0
 # Download the open-source Kokoro model (Apache-2.0) at build time

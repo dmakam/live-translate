@@ -1,3 +1,4 @@
+# Live Translate - designed and built by Satyasai Dhiraj Makam (https://www.linkedin.com/in/dhirajmakam/). MIT License, see LICENSE.
 """Live Translate voice service: turns English lines into natural speech (MP3) with Kokoro.
 
 Runs on CPU. One line is generated at a time (the model already uses every core), and

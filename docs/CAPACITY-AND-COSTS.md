@@ -51,3 +51,6 @@ per hour.
 
 Listeners who set **Video: Off** do not download or cost anything for video. The voice is only
 made for voices someone has selected with sound on.
+
+---
+Live Translate is designed and built by [Satyasai Dhiraj Makam](https://www.linkedin.com/in/dhirajmakam/). MIT License.

@@ -56,3 +56,6 @@ open and playing; if you close it, translation stops.
 - [ ] Server big enough for the audience (CAPACITY-AND-COSTS.md).
 - [ ] No deploys on the day.
 - [ ] A second laptop with the organiser link open, in case the first one fails.
+
+---
+Live Translate is designed and built by [Satyasai Dhiraj Makam](https://www.linkedin.com/in/dhirajmakam/). MIT License.

@@ -1,7 +1,9 @@
 {
   "name": "live-translate",
   "version": "1.0.0",
-  "description": "Live Hindi to English translation",
+  "description": "Live Hindi to English translation: subtitles, voice and video for remote listeners",
+  "author": "Satyasai Dhiraj Makam (https://www.linkedin.com/in/dhirajmakam/)",
+  "license": "MIT",
   "scripts": {
     "start": "node server.js"
   },

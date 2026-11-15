@@ -1,5 +1,7 @@
 # Live Translate: Hindi to English, live
 
+**Designed and built by [Satyasai Dhiraj Makam](https://www.linkedin.com/in/dhirajmakam/).**
+
 Live Translate turns a Hindi talk into English for people anywhere, as it happens.
 One organiser plays the event (YouTube, a members-only stream, Zoom in the browser) in desktop
 Chrome. Everyone else opens a link on any phone or computer and gets:
@@ -94,3 +96,10 @@ docs/                      Everything else
 
 Working and tested with live events (Hindi talks, YouTube and members-only streams). See
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#known-limitations-and-ideas) for limits and next steps.
+
+## Author and licence
+
+Live Translate was conceived, designed and built by **[Satyasai Dhiraj Makam](https://www.linkedin.com/in/dhirajmakam/)**.
+
+Released under the [MIT License](LICENSE): you may use, change and share it, provided the copyright
+notice naming Satyasai Dhiraj Makam is kept in all copies and substantial portions, as the licence requires.

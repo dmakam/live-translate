@@ -43,3 +43,6 @@ Start with the logs: `docker logs live-translate --since 30m`, and
 - Scribe can split a sentence and leave the verb (e.g. `हैं।`) as its own segment; segments without a
   full stop are joined to the next.
 - iPhone Safari counts the area under its toolbars in `100vh`; the listener page uses `100dvh`.
+
+---
+Live Translate is designed and built by [Satyasai Dhiraj Makam](https://www.linkedin.com/in/dhirajmakam/). MIT License.

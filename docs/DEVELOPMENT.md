@@ -99,3 +99,6 @@ asyncio.run(main(300, "translate.example.org", "LOADTEST"))
   (lower audio bitrate, throttle interim updates, CDN for audio).
 - Ideas: YouTube-embed video option (free) for public streams; organiser-side "English arrives too
   late" sync; more languages (the pipeline is language-agnostic apart from prompts and key terms).
+
+---
+Live Translate is designed and built by [Satyasai Dhiraj Makam](https://www.linkedin.com/in/dhirajmakam/). MIT License.

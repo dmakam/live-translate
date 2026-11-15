@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Live Translate - designed and built by Satyasai Dhiraj Makam (https://www.linkedin.com/in/dhirajmakam/). MIT License, see LICENSE.
 # Deploy Live Translate to the VPS as a Docker container behind the existing shared Caddy.
 # Run on the server from the repo folder:  bash deploy.sh
 set -euo pipefail

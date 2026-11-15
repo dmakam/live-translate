@@ -137,3 +137,6 @@ The volume name is `<folder>_live-translate-data`; check with `docker volume ls`
 Most VPS providers (including Bluehost self-managed VPS) can resize CPU/RAM in place from their
 control panel. The IP, Docker volumes and `.env` stay. Afterwards raise the app's memory cap:
 add `APP_MEM_LIMIT=1500m` to `.env` and run the update command.
+
+---
+Live Translate is designed and built by [Satyasai Dhiraj Makam](https://www.linkedin.com/in/dhirajmakam/). MIT License.

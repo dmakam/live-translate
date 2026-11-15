@@ -1,3 +1,4 @@
+// Live Translate - designed and built by Satyasai Dhiraj Makam (https://www.linkedin.com/in/dhirajmakam/). MIT License, see LICENSE.
 // Live Hindi -> English translation (proof of concept)
 // - Host mode: one host captures a stream's audio, many listeners follow a room link
 // - Solo mode: one person translates a stream on their own screen
