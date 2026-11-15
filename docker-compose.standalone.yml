@@ -1,0 +1,41 @@
+# Live Translate on its OWN server (nothing else using ports 80/443).
+# Brings its own Caddy, which gets the HTTPS certificate automatically.
+#   1. Point a DNS A record (e.g. translate.example.org) at this server.
+#   2. cp .env.example .env  and set DOMAIN=translate.example.org plus your keys.
+#   3. docker compose -f docker-compose.standalone.yml up -d --build
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: live-translate-caddy
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env, e.g. DOMAIN=translate.example.org}
+    volumes:
+      - ./caddy/Caddyfile.standalone:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [live-translate]
+
+  live-translate:
+    build: .
+    container_name: live-translate
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TTS_URL: http://live-translate-tts:8000
+    mem_limit: ${APP_MEM_LIMIT:-160m}
+    volumes:
+      - live-translate-data:/app/data
+
+  # Free backup voice (open-source Kokoro on the CPU). Optional if ElevenLabs is configured.
+  tts:
+    build: ./tts
+    container_name: live-translate-tts
+    restart: unless-stopped
+    mem_limit: 900m
+
+volumes:
+  live-translate-data:
+  caddy-data:
+  caddy-config:

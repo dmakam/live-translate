@@ -7,7 +7,8 @@
 <title>English translation &middot; Live Translate</title>
 <link rel="stylesheet" href="/css/app.css">
 <style>
-  body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; font-size: 18px; }
+  body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; font-size: 18px; }
+  html { height: 100%; overflow: hidden; }
   header.bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px clamp(14px, 3vw, 40px);
     border-bottom: 1px solid var(--line); background: rgba(7, 11, 24, .75); backdrop-filter: blur(12px); }
   .ttl { min-width: 0; }
@@ -18,11 +19,25 @@
   @media (max-width: 900px) {
     .wrap { grid-template-columns: 1fr; }
     .panel { display: none; }
-    .panel.open { display: block; position: fixed; inset: auto 10px 10px 10px; z-index: 5; max-height: 85vh; overflow-y: auto; }
+    /* phones: settings is a full-screen page with a big Done that is always visible at the top */
+    .panel.open { display: block; position: fixed; inset: 0; z-index: 20; height: 100%; height: 100dvh; max-height: none;
+      border-radius: 0; border: 0; margin: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+      padding: 0 18px calc(28px + env(safe-area-inset-bottom)); background: #0d1328; }
+    body.sheet-open { overflow: hidden; }
   }
   #feed { height: 100%; padding: 10px 4px 35vh; --fs: 34px; }
   #feed .sub { font-weight: 600; }
   .settings-btn { display: none; } @media (max-width: 900px) { .settings-btn { display: inline-flex; } }
+  #videoSet { margin-bottom: 18px; }
+  .sheet-head { display: none; }
+  @media (max-width: 900px) {
+    .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; position: sticky; top: 0; z-index: 2;
+      margin: 0 -18px 14px; padding: calc(12px + env(safe-area-inset-top)) 18px 12px; background: #0d1328; border-bottom: 1px solid var(--line); }
+    .sheet-head b { font-size: 24px; }
+    .sheet-done { font-size: 20px !important; min-height: 56px; padding: 0 26px !important; }
+    #closePanel { width: 100%; min-height: 60px; font-size: 20px; margin-top: 8px; }
+    #gear { font-size: 18px; min-height: 48px; padding: 0 18px; }
+  }
 
   /* big "tap to hear" call to action */
   .hear { position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); translate: -50% 0; z-index: 4;
@@ -89,7 +104,7 @@
   </div>
   <div class="row" style="gap:8px; flex-wrap:nowrap">
     <button class="btn small ghost hidden" id="delayTag" style="color:var(--warn)"></button>
-    <button class="btn ghost settings-btn" id="gear">Settings</button>
+    <button class="btn ghost settings-btn" id="gear">&#9881; Settings</button>
   </div>
 </header>
 
@@ -101,7 +116,8 @@
     <div class="vframe"><video id="vid" muted autoplay playsinline disablepictureinpicture></video><div class="vwait" id="vwait">Connecting the video...</div></div>
     <div class="vnote">&#128263; Video sound is off &middot; you hear the English</div>
   </div>
-  <aside class="card panel" id="panel">
+  <aside class="card panel" id="panel" aria-label="Settings">
+    <div class="sheet-head"><b>Settings</b><button class="btn sheet-done" id="doneTop">Done &#10003;</button></div>
     <div class="set">
       <div>
       <div class="hidden" id="videoSet">
@@ -130,7 +146,7 @@
       </div>
       <label class="toggle">Show the Hindi too <input type="checkbox" id="hiBox"></label>
       <button class="btn small ghost" id="dl">&#11015; Save the transcript</button>
-      <button class="btn settings-btn" id="closePanel" style="justify-content:center">Done</button>
+      <button class="btn settings-btn" id="closePanel" style="justify-content:center">Done &#10003;</button>
     </div>
   </aside>
   </div>
@@ -184,9 +200,12 @@ $('#rtUp').onclick = () => { voice.setRate(Math.min(1.4, +(voice.rate + 0.1).toF
 $('#dlDown').onclick = () => { delay = Math.max(0, delay - 5); applySettings(); };
 $('#dlUp').onclick = () => { delay = Math.min(60, delay + 5); applySettings(); };
 $('#hiBox').onchange = () => document.body.classList.toggle('show-hi', $('#hiBox').checked);
-$('#gear').onclick = () => $('#panel').classList.add('open');
-$('#delayTag').onclick = () => { $('#panel').classList.add('open'); $('#dlDown').scrollIntoView({ block: 'center' }); };
-$('#closePanel').onclick = () => $('#panel').classList.remove('open');
+function openSheet() { $('#panel').classList.add('open'); $('#panel').scrollTop = 0; document.body.classList.add('sheet-open'); }
+function closeSheet() { $('#panel').classList.remove('open'); document.body.classList.remove('sheet-open'); }
+$('#gear').onclick = openSheet;
+$('#delayTag').onclick = () => { openSheet(); $('#dlDown').scrollIntoView({ block: 'center' }); };
+$('#closePanel').onclick = closeSheet;
+$('#doneTop').onclick = closeSheet;
 $('#dl').onclick = () => download(`transcript-${code}.txt`, transcriptText(shown, info.title));
 applySettings();
 
