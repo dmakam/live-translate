@@ -104,6 +104,14 @@
       <div class="num">3</div>
       <div>
         <h2>Start translating when the event begins</h2>
+        <div class="hidden" id="engineRow" style="margin:0 0 14px">
+          <div class="label" style="margin-bottom:6px">Translation engine</div>
+          <select id="engineSel" style="max-width:100%">
+            <option value="standard">Standard &middot; ElevenLabs speech recognition + Claude translation + your chosen voice</option>
+            <option value="openai">OpenAI Realtime Translate (test) &middot; Hindi speech straight to English speech</option>
+          </select>
+          <div class="muted" id="engineHelp" style="font-size:14px; margin-top:4px"></div>
+        </div>
         <p class="help" id="tabHint">Open the event in another tab of this browser first (YouTube, or Zoom using <b>&ldquo;Join from your browser&rdquo;</b>). Then press Start, choose that tab, and switch on <b>&ldquo;Also share tab audio&rdquo;</b>.</p>
         <div class="row">
           <button class="btn huge" id="go">&#9679; Start translating</button>
@@ -165,6 +173,11 @@ getConfig().then(c => {
   cfg = c;
   $('#engine').textContent = c.claude ? 'Translation: Claude' : 'Translation: Chrome on-device';
   if (c.video) $('#videoRow').classList.remove('hidden');
+  if (c.openai) {
+    $('#engineRow').classList.remove('hidden');
+    try { $('#engineSel').value = localStorage.getItem('lt-engine') || 'standard'; } catch {}
+    engineHelp();
+  }
   if (c.tts?.ready) {
     $('#voiceField').classList.remove('hidden');
     $('#hvoice').innerHTML = c.tts.voices.map(v => `<option value="${v.id}">${v.label}</option>`).join('');
@@ -258,14 +271,17 @@ function connect() {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?room=${room.code}&host=${room.hostToken}`);
   ws.onopen = () => {
     if (rec?.running) sendWs({ type: 'status', live: true });
-    if (rec?.running && scribe.on) sendWs({ type: 'stt-start' });   // reconnected: resume server recognition
+    if (rec?.running && scribe.on) sendWs({ type: 'stt-start', engine: scribe.engine });   // reconnected: resume server recognition
     if (vpc?.connectionState === 'connected') sendWs({ type: 'video-live', on: true });
   };
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (m.type === 'stats') $('#count').textContent = m.listeners;
     if (m.type === 'stt' && scribe.on) onScribe(m);
-    if (m.type === 'stt-ready') setRecog('ElevenLabs Scribe (high accuracy)');
+    if (m.type === 'stt-ready') setRecog(m.engine === 'openai' ? 'OpenAI Realtime Translate (Hindi speech to English speech)' : 'ElevenLabs Scribe (high accuracy)');
+    if (m.type === 'oai-hi' && scribe.on) $('#interim').textContent = '\u2026 ' + m.hi.slice(-160);
+    if (m.type === 'oai-note') setRecog('OpenAI Realtime Translate - note: ' + m.note);
+    if (m.type === 'final' && m.line && scribe.engine === 'openai') { const l = { t: m.line.t, hi: m.line.hi, en: m.line.en }; lines.push(l); addLine(l); $('#interim').textContent = ''; }
     if (m.type === 'stt-error' && scribe.on) fallbackToChrome(m.error);
     if (m.type === 'video-publish' || m.type === 'video-error') videoReply?.(m);
     if (m.type === 'hello' && !m.isHost) setStatus('This organiser link is not valid any more.', 'bad');
@@ -307,6 +323,15 @@ $('#useMic').onclick = () => {
   $('#videoRow').classList.toggle('hidden', source !== 'tab' || !cfg.video);
 };
 
+// ---------- engine choice (standard pipeline or OpenAI Realtime Translate) ----------
+function engineHelp() {
+  $('#engineHelp').textContent = $('#engineSel').value === 'openai'
+    ? 'One OpenAI model hears the Hindi and speaks English. It has its own voice (the voice choice does not apply) and costs about $2 per hour. If it fails, the standard engine takes over.'
+    : 'The tested setup: best accuracy so far, and listeners can choose the voice.';
+}
+$('#engineSel').onchange = () => { try { localStorage.setItem('lt-engine', $('#engineSel').value); } catch {} engineHelp(); };
+const useOpenAI = () => cfg.openai && $('#engineSel').value === 'openai';
+
 // ---------- recognition: ElevenLabs Scribe on the server, Chrome as backup ----------
 const scribe = { on: false, chunker: null, pcm: null };
 const setRecog = (t) => { $('#recogLine').textContent = t ? 'Speech recognition: ' + t : ''; };
@@ -330,13 +355,15 @@ function onScribe(m) {
   } else showInterim(scribe.chunker.update(join(m.partial), false));
 }
 
-async function startScribe(stream) {
+async function startScribe(stream, engine = 'standard') {
   scribe.carry = '';
   scribe.on = true;
+  scribe.engine = engine;
+  scribe.stream = stream;
   scribe.chunker = new Chunker(onFinal);
   scribe.pcm = new PcmStreamer();
-  sendWs({ type: 'stt-start' });
-  setRecog('connecting to ElevenLabs Scribe\u2026');
+  sendWs({ type: 'stt-start', engine });
+  setRecog(engine === 'openai' ? 'connecting to OpenAI Realtime Translate\u2026' : 'connecting to ElevenLabs Scribe\u2026');
   await scribe.pcm.start(stream, (buf) => { if (ws?.readyState === 1) ws.send(buf); });
 }
 function stopScribe() {
@@ -344,8 +371,14 @@ function stopScribe() {
   scribe.on = false; scribe.pcm?.stop(); sendWs({ type: 'stt-stop' });
 }
 function fallbackToChrome(why) {
+  const wasOpenAI = scribe.engine === 'openai';
   stopScribe();
   if (!rec?.running) return;
+  if (wasOpenAI && cfg.stt === 'elevenlabs' && scribe.stream) {   // OpenAI failed: the standard engine takes over
+    startScribe(scribe.stream, 'standard').catch((e) => fallbackToChrome(e.message || 'audio'));
+    setStatus('OpenAI Realtime Translate stopped (' + why + '). Switched to the standard engine - translation continues.', 'warn');
+    return;
+  }
   rec.startChrome();
   setRecog('Chrome (backup)');
   setStatus('ElevenLabs recognition stopped (' + why + '). Switched to Chrome recognition - translation continues.', 'warn');
@@ -371,9 +404,10 @@ $('#go').onclick = async () => {
       },
     });
     for (let i = 0; i < 30 && ws?.readyState !== 1; i++) await new Promise(r => setTimeout(r, 100));   // just-created room
-    const useScribe = cfg.stt === 'elevenlabs' && ws?.readyState === 1;
+    const oai = useOpenAI() && ws?.readyState === 1;
+    const useScribe = (oai || cfg.stt === 'elevenlabs') && ws?.readyState === 1;
     const stream = await rec.start(source, { recognize: !useScribe });
-    if (useScribe) await startScribe(stream).catch((e) => fallbackToChrome(e.message || 'audio'));
+    if (useScribe) await startScribe(stream, oai ? 'openai' : 'standard').catch((e) => fallbackToChrome(e.message || 'audio'));
     else setRecog('Chrome');
     stopMeter = attachMeter(stream, $('#meter'));
     startRecording(stream);

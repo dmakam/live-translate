@@ -9,6 +9,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { spawn } = require('child_process');
 const { WebSocketServer, WebSocket } = require('ws');
 
 const PORT = Number(process.env.PORT || 3000);
@@ -19,6 +20,10 @@ const CF_ACCOUNT = process.env.CF_ACCOUNT_ID || '';
 const CF_TOKEN = process.env.CF_STREAM_TOKEN || '';
 const CF_API = process.env.CF_API_URL || 'https://api.cloudflare.com/client/v4';
 const VIDEO_ON = Boolean(CF_ACCOUNT && CF_TOKEN);
+// Optional second engine: OpenAI gpt-realtime-translate hears Hindi and speaks English in one step.
+const OAI_KEY = process.env.OPENAI_API_KEY || '';
+const OAI_ON = Boolean(OAI_KEY);
+const OAI_URL = process.env.OPENAI_TRANSLATE_URL || 'wss://api.openai.com/v1/realtime/translations?model=gpt-realtime-translate';
 const CLAUDE_MODEL = process.env.CLAUDE_MODEL || 'claude-haiku-5-5';
 const TTS_URL = process.env.TTS_URL || '';           // e.g. http://live-translate-tts:8000 (natural AI voice)
 // Optional premium voice: ElevenLabs. Set ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID in .env.
@@ -358,7 +363,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
 
-  if (p === '/api/config') return json(res, 200, { claude: Boolean(CLAUDE_KEY), roomHours: LIMITS.roomHours, advanceDays: LIMITS.advanceDays, tts: { ready: tts.ready, voices: tts.voices, defaultVoice: DEFAULT_VOICE }, stt: STT_ON ? 'elevenlabs' : 'chrome', video: VIDEO_ON });
+  if (p === '/api/config') return json(res, 200, { claude: Boolean(CLAUDE_KEY), roomHours: LIMITS.roomHours, advanceDays: LIMITS.advanceDays, tts: { ready: tts.ready, voices: tts.voices, defaultVoice: DEFAULT_VOICE }, stt: STT_ON ? 'elevenlabs' : 'chrome', video: VIDEO_ON, openai: OAI_ON });
 
   if (p === '/api/rooms' && req.method === 'POST') {
     sweepRooms();
@@ -450,6 +455,128 @@ const server = http.createServer(async (req, res) => {
   });
 });
 
+// ---------- OpenAI Realtime Translate engine (Hindi speech in, English speech + text out) ----------
+// The organiser's page streams 16 kHz PCM as usual. The server upsamples it to the 24 kHz the model
+// wants, and turns the model's continuous English text and audio into lines: each finished English
+// sentence becomes a subtitle line, and the English audio received with it becomes that line's clip
+// (MP3), so listener pages work exactly as with the standard engine.
+const OAI_SENT = /[.?!]["')\]]*(\s+|$)/g;
+function startOai(room, hostWs) {
+  stopStt(room);
+  const ws = new WebSocket(OAI_URL, { headers: {
+    Authorization: 'Bearer ' + OAI_KEY,
+    'OpenAI-Safety-Identifier': crypto.createHash('sha256').update('room:' + room.code).digest('hex').slice(0, 32),
+  } });
+  const st = { kind: 'openai', ws, host: hostWs, pending: [], open: false, started: Date.now(), samples: 0,
+               hi: '', en: '', audio: [], audioBytes: 0, idle: null, lastFlush: Date.now(), closing: false };
+  room.stt = st;
+  ws.on('open', () => {
+    st.open = true;
+    ws.send(JSON.stringify({ type: 'session.update', session: { audio: { output: { language: 'en' } } } }));
+    for (const b of st.pending) oaiSend(st, b);
+    st.pending = [];
+    console.log(`OpenAI translate session started for room ${room.code}`);
+    send(st.host, { type: 'stt-ready', engine: 'openai' });
+  });
+  ws.on('message', (raw) => {
+    let m; try { m = JSON.parse(raw); } catch { return; }
+    if (m.type === 'session.input_transcript.delta') {
+      st.hi += m.delta || '';
+      room.interim = st.hi.slice(-LIMITS.maxChars);
+      setLive(room, true);
+      toListeners(room, { type: 'interim', hi: room.interim });
+      send(st.host, { type: 'oai-hi', hi: room.interim });
+    } else if (m.type === 'session.output_transcript.delta') {
+      st.en += m.delta || '';
+      oaiCut(room, st, false);
+    } else if (m.type === 'session.output_audio.delta' && m.delta) {
+      const b = Buffer.from(m.delta, 'base64');
+      st.audio.push(b); st.audioBytes += b.length;
+    } else if (m.type === 'session.closed') {
+      try { ws.close(); } catch {}
+    } else if (m.type === 'error') {
+      const e = m.error || {};
+      console.error(`OpenAI translate error (room ${room.code}):`, e.code || '', e.message || '');
+      send(st.host, { type: 'oai-note', note: (e.code || 'error') + (e.message ? ': ' + e.message : '') });
+    }
+  });
+  ws.on('error', (e) => { console.error('OpenAI translate connection error:', e.message); if (room.stt === st) send(st.host, { type: 'stt-error', error: 'OpenAI connection: ' + e.message }); });
+  ws.on('close', (code, why) => {
+    clearTimeout(st.idle);
+    oaiCut(room, st, true);
+    console.log(`OpenAI translate session ended for room ${room.code}: ${((Date.now() - st.started) / 60000).toFixed(1)} min, ${(st.samples / 16000 / 60).toFixed(1)} min of audio (close ${code} ${String(why || '').slice(0, 80)})`);
+    if (room.stt === st) { room.stt = null; if (!st.closing) send(st.host, { type: 'stt-error', error: 'OpenAI session closed (' + code + ')' }); }
+  });
+}
+// 16 kHz -> 24 kHz, linear interpolation (speech only, quality is ample)
+function up24(buf) {
+  const n = Math.floor(buf.length / 2), out = Buffer.alloc(Math.floor(n * 1.5) * 2);
+  for (let i = 0; i < out.length / 2; i++) {
+    const pos = i / 1.5, k = Math.floor(pos), f = pos - k;
+    const a = buf.readInt16LE(Math.min(k, n - 1) * 2), b = buf.readInt16LE(Math.min(k + 1, n - 1) * 2);
+    out.writeInt16LE(Math.round(a + (b - a) * f), i * 2);
+  }
+  return out;
+}
+function oaiSend(st, buf) {
+  st.samples += buf.length / 2;
+  st.ws.send(JSON.stringify({ type: 'session.input_audio_buffer.append', audio: up24(buf).toString('base64') }));
+}
+function oaiAudio(st, buf) {
+  if (!st.open) { if (st.pending.length < 50) st.pending.push(buf); return; }
+  if (st.ws.readyState === 1) oaiSend(st, buf);
+}
+// Cut the English stream into subtitle lines at sentence ends; long runs without one are cut at
+// 18 words, and a pause of 1.5 s releases whatever is waiting.
+function oaiCut(room, st, all) {
+  clearTimeout(st.idle);
+  let text = st.en;
+  let cut = -1;
+  for (const m of text.matchAll(OAI_SENT)) cut = m.index + m[0].length;
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  if (all) cut = text.length;
+  else if (cut < 0 && words >= 18) { const sp = text.lastIndexOf(' '); cut = sp > 0 ? sp + 1 : -1; }
+  if (cut > 0 && text.slice(0, cut).trim()) {
+    oaiLine(room, st, text.slice(0, cut).trim());
+    st.en = text.slice(cut);
+  }
+  if (!all && st.en.trim()) st.idle = setTimeout(() => oaiCut(room, st, true), 1500);
+}
+function oaiLine(room, st, en) {
+  const hi = st.hi.trim(); st.hi = '';
+  const pcm = Buffer.concat(st.audio); st.audio = [];
+  const line = addLine(room, hi || '\u2026', en);
+  send(st.host, { type: 'final', line });
+  if (pcm.length < 2400) return;   // under 50 ms of audio: nothing worth playing
+  mp3(pcm).then((buf) => {
+    const aid = line.id + 'o';
+    audioStore.set(aid, buf);
+    while (audioStore.size > 400) audioStore.delete(audioStore.keys().next().value);
+    // this engine has one voice: everyone who has English sound on gets it
+    const msg = JSON.stringify({ type: 'audio', id: line.id, url: '/audio/' + aid + '.mp3' });
+    for (const c of room.clients) if (!c.isHost && c.readyState === 1 && c.listenVoice !== null) c.send(msg);
+  }).catch((e) => console.error('OpenAI audio encode:', e.message));
+}
+// 24 kHz mono PCM -> 64 kbit/s MP3 with ffmpeg
+function mp3(pcm) {
+  return new Promise((resolve, reject) => {
+    const ff = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 's16le', '-ar', '24000', '-ac', '1', '-i', 'pipe:0', '-b:a', '64k', '-f', 'mp3', 'pipe:1']);
+    const out = [];
+    ff.stdout.on('data', (d) => out.push(d));
+    ff.on('error', reject);
+    ff.on('close', (code) => (code === 0 ? resolve(Buffer.concat(out)) : reject(new Error('ffmpeg exit ' + code))));
+    ff.stdin.end(pcm);
+  });
+}
+function stopOai(room) {
+  const st = room.stt;
+  room.stt = null;
+  st.closing = true;
+  // finish politely so the last translated words still arrive, then hang up (max 8 s)
+  try { if (st.ws.readyState === 1) st.ws.send(JSON.stringify({ type: 'session.close' })); } catch {}
+  setTimeout(() => { try { st.ws.close(); } catch {} }, 8000);
+}
+
 // ---------- speech recognition relay (ElevenLabs Scribe v2 Realtime) ----------
 // The organiser's page streams 16 kHz PCM; we forward it with our key (the key never reaches a
 // browser) and send partial / committed Hindi text back to the organiser's page.
@@ -487,12 +614,14 @@ function sendAudio(st, buf) {
 function sttAudio(room, buf) {
   const st = room.stt;
   if (!st) return;
+  if (st.kind === 'openai') return oaiAudio(st, buf);
   if (!st.open) { if (st.pending.length < 50) st.pending.push(buf); return; }
   if (st.el.readyState === 1) sendAudio(st, buf);
 }
 function stopStt(room) {
   const st = room.stt;
   if (!st) return;
+  if (st.kind === 'openai') return stopOai(room);
   room.stt = null;
   const mins = (Date.now() - st.started) / 60000;
   console.log(`Scribe session ended for room ${room.code}: ${mins.toFixed(1)} min, ${(st.bytes / 32000 / 60).toFixed(1)} min of audio`);
@@ -503,6 +632,15 @@ function stopStt(room) {
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
 
 function send(ws, obj) { if (ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+function addLine(room, hi, en) {
+  room.interim = null;
+  setLive(room, true); touch(room);
+  const line = { id: Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), t: Date.now(), hi: String(hi || '').slice(0, LIMITS.maxChars), en: String(en || '').slice(0, 2000) };
+  room.history.push(line);
+  if (room.history.length > LIMITS.historyLines) room.history.shift();
+  toListeners(room, { type: 'final', line });
+  return line;
+}
 function toListeners(room, obj) { const s = JSON.stringify(obj); for (const c of room.clients) if (!c.isHost && c.readyState === 1) c.send(s); }
 function stats(room) {
   const n = [...room.clients].filter(c => !c.isHost).length;
@@ -535,7 +673,11 @@ wss.on('connection', (ws, req) => {
     }
     if (isBinary) return sttAudio(room, raw);          // organiser's audio for speech recognition
     let m; try { m = JSON.parse(raw); } catch { return; }
-    if (m.type === 'stt-start') { if (STT_ON) startStt(room, ws); else send(ws, { type: 'stt-error', error: 'not configured' }); return; }
+    if (m.type === 'stt-start') {
+      if (m.engine === 'openai') { if (OAI_ON) startOai(room, ws); else send(ws, { type: 'stt-error', error: 'OpenAI not configured' }); return; }
+      if (STT_ON) startStt(room, ws); else send(ws, { type: 'stt-error', error: 'not configured' });
+      return;
+    }
     if (m.type === 'stt-stop') { stopStt(room); return; }
     if (m.type === 'video-start') {
       if (!VIDEO_ON) return send(ws, { type: 'video-error', error: 'not configured' });
@@ -556,12 +698,7 @@ wss.on('connection', (ws, req) => {
       setLive(room, true);
       toListeners(room, { type: 'interim', hi: room.interim });
     } else if (m.type === 'final' && m.hi) {
-      room.interim = null;
-      setLive(room, true); touch(room);
-      const line = { id: Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), t: Date.now(), hi: String(m.hi).slice(0, LIMITS.maxChars), en: String(m.en || '').slice(0, 2000) };
-      room.history.push(line);
-      if (room.history.length > LIMITS.historyLines) room.history.shift();
-      toListeners(room, { type: 'final', line });
+      const line = addLine(room, m.hi, m.en);
       addSpeech(room, line);
     } else if (m.type === 'voice' && VOICE_ID_RE.test(m.voice || '')) {
       room.voice = m.voice; saveRooms();

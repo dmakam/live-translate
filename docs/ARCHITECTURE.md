@@ -51,6 +51,17 @@ The server keeps everything in memory, except event links, which are saved to `d
    the picture lines up with the English. The server only creates the Cloudflare live input and
    hands out the two URLs; no video passes through it.
 
+## Alternative engine: OpenAI Realtime Translate
+
+When the organiser picks it, steps 2-6 are replaced by one model. The organiser page still streams
+16 kHz PCM; the server upsamples it to 24 kHz and sends it to `gpt-realtime-translate`
+(`wss://api.openai.com/v1/realtime/translations`, target language `en`). The model streams back
+the Hindi it heard, the English text and English audio (24 kHz PCM). The server cuts the English
+text into lines at sentence ends (or 18 words, or after 1.5 s of quiet); the audio received with a
+line is encoded to a 64 kbit/s MP3 with `ffmpeg` and sent as that line's clip to every listener with
+sound on. Listener pages need no changes. If the session fails, the organiser page switches to the
+standard engine.
+
 ## Rooms (event links)
 
 `POST /api/rooms` creates a room: code (random or custom `A-Z0-9-`, 3-24 chars), secret

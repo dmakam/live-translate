@@ -15,6 +15,7 @@ the app (`docker compose up -d --force-recreate live-translate`, or the standalo
 | English voice | ElevenLabs text to speech | `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `ELEVENLABS_VOICE_NAME`, `ELEVENLABS_MODEL` | Free Kokoro voice (`tts/` service), then the device's own voices |
 | Extra voices listeners can pick | ElevenLabs (same or other accounts) | `ELEVENLABS_API_KEY_2/_3`, `ELEVENLABS_VOICE_ID_2/_3`, `ELEVENLABS_VOICE_NAME_2/_3` | One voice only |
 | Event video for listeners | Cloudflare Stream (WebRTC) | `CF_ACCOUNT_ID`, `CF_STREAM_TOKEN` | No video option |
+| Alternative engine (test): speech straight to speech | OpenAI `gpt-realtime-translate` | `OPENAI_API_KEY` | Only the standard engine is offered |
 
 ### Anthropic (translation)
 
@@ -55,6 +56,18 @@ curl -s -o /tmp/t.mp3 -w "HTTP %{http_code}\n" -X POST "https://api.elevenlabs.i
   -H "xi-api-key: $KEY" -H "Content-Type: application/json" \
   -d '{"text":"Hello, this is a test.","model_id":"eleven_flash_v2_5"}'
 ```
+
+### OpenAI Realtime Translate (optional engine)
+
+1. https://platform.openai.com -> **Settings -> Billing**: add a payment method, buy credit, set a monthly limit.
+2. **API keys** -> **Create new secret key**; it starts with `sk-` and is shown once.
+3. `OPENAI_API_KEY=sk-...`
+
+The organiser page then shows **Translation engine**: *Standard* (Scribe + Claude + ElevenLabs voice)
+or *OpenAI Realtime Translate*, which hears Hindi and speaks English in one model. It has one fixed
+voice (listener voice choice does not apply), costs about $2 per hour of audio, and falls back to the
+standard engine if it fails. The server needs `ffmpeg` (included in the Docker image) to turn its
+audio into MP3 clips.
 
 ### Cloudflare Stream (video)
 
