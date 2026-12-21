@@ -25,7 +25,7 @@ services:
     env_file: .env
     environment:
       TTS_URL: http://live-translate-tts:8000
-    mem_limit: ${APP_MEM_LIMIT:-160m}
+    mem_limit: ${APP_MEM_LIMIT:-400m}
     volumes:
       - live-translate-data:/app/data
 

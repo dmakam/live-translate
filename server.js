@@ -25,6 +25,9 @@ const OAI_KEY = process.env.OPENAI_API_KEY || '';
 const OAI_ON = Boolean(OAI_KEY);
 const OAI_URL = process.env.OPENAI_TRANSLATE_URL || 'wss://api.openai.com/v1/realtime/translations?model=gpt-realtime-translate';
 const CLAUDE_MODEL = process.env.CLAUDE_MODEL || 'claude-haiku-5-5';
+// Organiser passcode. When set, only people who know it can create event links (and so start
+// speech recognition, voices, video and the OpenAI engine on this server's keys).
+const ADMIN_KEY = process.env.ADMIN_KEY || '';
 const TTS_URL = process.env.TTS_URL || '';           // e.g. http://live-translate-tts:8000 (natural AI voice)
 // Optional premium voice: ElevenLabs. Set ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID in .env.
 const EL_KEY = process.env.ELEVENLABS_API_KEY || '';
@@ -160,6 +163,21 @@ function sweepRooms() {
 setInterval(sweepRooms, 60e3);
 
 const publicRoom = (r) => ({ code: r.code, title: r.title, startsAt: r.startsAt || null, live: !!r.live, expiresAt: r.expiresAt, voice: roomVoice(r), voices: listenerVoices(r), naturalVoice: tts.ready, video: r.videoOn && r.cf ? r.cf.play : null });
+
+// ---------- organiser passcode ----------
+const keyFails = new Map(); // ip -> [timestamps of wrong passcodes]
+function keyOk(given) {
+  const a = crypto.createHash('sha256').update(String(given || '')).digest();
+  const b = crypto.createHash('sha256').update(ADMIN_KEY).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+function keyLocked(ip) {
+  const now = Date.now();
+  const f = (keyFails.get(ip) || []).filter(t => now - t < 15 * 60e3);
+  keyFails.set(ip, f);
+  return f.length >= 10;   // 10 wrong tries per 15 minutes per IP
+}
+setInterval(() => { const now = Date.now(); for (const [ip, f] of keyFails) if (!f.some(t => now - t < 15 * 60e3)) keyFails.delete(ip); }, 300e3);
 
 // ---------- translation ----------
 const ipHits = new Map(); // ip -> [timestamps]
@@ -363,12 +381,20 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
 
-  if (p === '/api/config') return json(res, 200, { claude: Boolean(CLAUDE_KEY), roomHours: LIMITS.roomHours, advanceDays: LIMITS.advanceDays, tts: { ready: tts.ready, voices: tts.voices, defaultVoice: DEFAULT_VOICE }, stt: STT_ON ? 'elevenlabs' : 'chrome', video: VIDEO_ON, openai: OAI_ON });
+  if (p === '/api/config') return json(res, 200, { claude: Boolean(CLAUDE_KEY), roomHours: LIMITS.roomHours, advanceDays: LIMITS.advanceDays, tts: { ready: tts.ready, voices: tts.voices, defaultVoice: DEFAULT_VOICE }, stt: STT_ON ? 'elevenlabs' : 'chrome', video: VIDEO_ON, openai: OAI_ON, needKey: Boolean(ADMIN_KEY) });
 
   if (p === '/api/rooms' && req.method === 'POST') {
     sweepRooms();
     if (rooms.size >= LIMITS.maxRooms) return json(res, 429, { error: 'Too many rooms right now. Try again later.' });
     const body = await readBody(req);
+    if (ADMIN_KEY) {
+      const ip = clientIp(req);
+      if (keyLocked(ip)) return json(res, 429, { error: 'Too many wrong passcodes. Try again in 15 minutes.' });
+      if (!keyOk(body.adminKey)) {
+        keyFails.get(ip).push(Date.now());
+        return json(res, 401, { error: 'Wrong organiser passcode.', needKey: true });
+      }
+    }
     let code = newCode();
     if (body.slug) {
       code = normCode(body.slug);
@@ -728,5 +754,6 @@ setInterval(() => { for (const c of wss.clients) { try { c.ping(); } catch {} } 
 
 server.listen(PORT, () => {
   console.log(`Live Translate on http://localhost:${PORT}`);
+  console.log(ADMIN_KEY ? 'Organiser passcode: on' : 'Organiser passcode: OFF - anyone can create events (set ADMIN_KEY in .env)');
   console.log(`Translation engine: ${CLAUDE_KEY ? 'Claude (' + CLAUDE_MODEL + ')' : 'Chrome on-device translator (no ANTHROPIC_API_KEY)'}`);
 });

@@ -7,7 +7,7 @@ services:
     env_file: .env
     environment:
       TTS_URL: http://live-translate-tts:8000
-    mem_limit: ${APP_MEM_LIMIT:-160m}   # raise for big events (e.g. 1500m on an 8-core server)
+    mem_limit: ${APP_MEM_LIMIT:-400m}   # raise for big events (e.g. 1500m on an 8-core server)
     networks: [caddy]
     volumes:
       - live-translate-data:/app/data   # saved event links survive redeploys
