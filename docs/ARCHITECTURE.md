@@ -113,7 +113,9 @@ one. Server-only changes do not reload pages. The organiser page never reloads i
 ## Security notes
 
 - API keys exist only in `.env` on the server. The browser never sees them.
-- `hostToken` is the only organiser credential. Anyone with the organiser link can run the event.
+- With `ADMIN_KEY` set, creating an event link needs the organiser passcode; without it, anyone
+  can create one. After that, `hostToken` is the organiser credential: anyone with the organiser
+  link can run that event.
 - The Cloudflare *publish* URL goes only to the organiser page; listeners get the *play* URL.
 - Per-IP and daily limits protect the Claude/voice keys from abuse of the public endpoints.
 - No user accounts or personal data are stored. Transcripts exist in memory only during the event.

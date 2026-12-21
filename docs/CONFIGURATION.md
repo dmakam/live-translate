@@ -88,12 +88,13 @@ when the event link expires.
 
 | Setting | Default | Meaning |
 |---|---|---|
+| `ADMIN_KEY` | (none) | Organiser passcode. When set, creating an event link needs it, so strangers cannot start speech recognition, voices or video on your keys. 10 wrong tries per IP locks that IP out for 15 minutes |
 | `MAX_ROOMS` | 100 | Most event links that can exist at once |
 | `ROOM_HOURS` | 4 | A link closes this long after its start time or last activity |
 | `ADVANCE_DAYS` | 14 | How far ahead a link can be created |
 | `TRANSLATE_PER_MIN` | 40 | Claude translations per IP per minute (protects the key) |
 | `DAILY_TRANSLATIONS` | 5000 | Claude calls per day across the site; after that Chrome's translator is used |
-| `APP_MEM_LIMIT` | 160m | Memory cap of the app container; raise for big events |
+| `APP_MEM_LIMIT` | 400m | Memory cap of the app container; raise for big events |
 | `DOMAIN` | (none) | Only for `docker-compose.standalone.yml` |
 | `PORT` | 3000 | Port inside the container; normally leave it |
 
