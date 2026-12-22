@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<!-- Live Translate - designed and built by Satyasai Dhiraj Makam (https://www.linkedin.com/in/dhirajmakam/). MIT License. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Event video &middot; Live Translate</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #e8eefc; font: 17px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+  .msg { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; }
+  .tip { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); max-width: min(760px, 92vw); z-index: 2;
+         background: rgba(11, 16, 34, .92); border: 1px solid rgba(120, 160, 255, .45); border-radius: 14px; padding: 14px 18px;
+         box-shadow: 0 12px 40px rgba(0, 0, 0, .5); cursor: pointer; }
+  .tip b { color: #9cc2ff; }
+  .tip small { display: block; opacity: .7; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div class="msg" id="msg">Loading the event video&hellip;</div>
+<script>
+(async () => {
+  const q = new URLSearchParams(location.search);
+  const code = (q.get('room') || '').toUpperCase(), key = q.get('key') || '';
+  const msg = document.getElementById('msg');
+  if (!code || !key) { msg.textContent = 'Open this page from the organiser page (button "Open the event video").'; return; }
+  let j = null;
+  try { const r = await fetch('/api/rooms/' + encodeURIComponent(code) + '?key=' + encodeURIComponent(key)); j = r.ok ? await r.json() : null; } catch {}
+  if (!j || !j.isHost) { msg.textContent = 'This organiser link is not valid any more.'; return; }
+  const v = j.vimeo;
+  if (!v || !/^\d{3,12}$/.test(v.id)) { msg.textContent = 'No Vimeo video is set for this event yet. Add the embed code on the organiser page.'; return; }
+  const src = v.kind === 'event'
+    ? 'https://vimeo.com/event/' + v.id + '/embed?autoplay=1'
+    : 'https://player.vimeo.com/video/' + v.id + '?autoplay=1' + (v.h && /^[0-9a-f]+$/.test(v.h) ? '&h=' + v.h : '');
+  msg.remove();
+  document.title = (j.title || 'Event') + ' \u00b7 video';
+  const f = document.createElement('iframe');
+  f.src = src;
+  f.allow = 'autoplay; fullscreen; picture-in-picture; encrypted-media';
+  f.referrerPolicy = 'strict-origin-when-cross-origin';
+  f.allowFullscreen = true;
+  document.body.appendChild(f);
+  const tip = document.createElement('div');
+  tip.className = 'tip';
+  tip.innerHTML = 'Press play and keep the <b>sound on</b> in this tab. Then go back to the organiser tab, press <b>Start translating</b>, ' +
+    'choose <b>this tab</b> and switch on <b>&ldquo;Also share tab audio&rdquo;</b>.<small>Click to hide this note (it also hides by itself).</small>';
+  tip.onclick = () => tip.remove();
+  document.body.appendChild(tip);
+  setTimeout(() => tip.remove(), 25000);
+})();
+</script>
+</body>
+</html>

@@ -89,6 +89,7 @@ when the event link expires.
 | Setting | Default | Meaning |
 |---|---|---|
 | `ADMIN_KEY` | (none) | Organiser passcode. When set, creating an event link needs it, so strangers cannot start speech recognition, voices or video on your keys. 10 wrong tries per IP locks that IP out for 15 minutes |
+| `PORTAL_ORIGINS` | (none) | Comma-separated https sites (e.g. `https://my-classic.heartfulness.org`) allowed to embed the listener page of a "portal only" event. Opened directly or embedded elsewhere, such an event shows "Please open this through the portal" |
 | `MAX_ROOMS` | 100 | Most event links that can exist at once |
 | `ROOM_HOURS` | 4 | A link closes this long after its start time or last activity |
 | `ADVANCE_DAYS` | 14 | How far ahead a link can be created |
