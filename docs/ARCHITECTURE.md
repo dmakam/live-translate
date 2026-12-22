@@ -62,6 +62,21 @@ line is encoded to a 64 kbit/s MP3 with `ffmpeg` and sent as that line's clip to
 sound on. Listener pages need no changes. If the session fails, the organiser page switches to the
 standard engine.
 
+## Vimeo source and portal-only events
+
+- **Vimeo source.** The organiser can paste a Vimeo embed code or link when creating the event (or
+  later, in step 3). The server keeps only the Vimeo event or video ID, never the pasted HTML.
+  `/watch?room=CODE&key=HOSTTOKEN` plays it full-screen in a tab of this site (the site must be on the
+  Vimeo video's allowed domains); the organiser shares that tab as usual, so the portal login is not
+  needed on the organiser's computer. The page needs the organiser key because the stream is private.
+- **Portal-only events** (`PORTAL_ORIGINS` set and the box ticked). The organiser gets an `<iframe>`
+  embed code instead of a public link. `/r/CODE` is served only when the browser loads it inside a
+  frame on a portal site (`Sec-Fetch-Dest: iframe` and a portal `Referer`), with
+  `Content-Security-Policy: frame-ancestors 'self' <portal>`; listener WebSockets must come from this
+  site's own pages. The organiser can preview with `?key=HOSTTOKEN`. This is the same level of
+  protection as Vimeo's domain restriction: it stops casual sharing and other sites, not a determined
+  person copying requests by hand. A signed per-attendee token from the portal would be the next step.
+
 ## Rooms (event links)
 
 `POST /api/rooms` creates a room: code (random or custom `A-Z0-9-`, 3-24 chars), secret

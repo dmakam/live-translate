@@ -75,6 +75,15 @@
             <input type="password" id="adminKey" autocomplete="current-password" maxlength="200">
             <span class="hint">Only people with this passcode can create event links. This browser remembers it.</span>
           </div>
+          <div class="field">
+            <label for="vimeoIn">Vimeo video of the event <span class="muted" style="font-weight:400">(optional)</span></label>
+            <textarea id="vimeoIn" rows="2" placeholder="Paste the Vimeo embed code or link the portal team uses" style="width:100%; font:inherit; font-size:15px; color:inherit; background:rgba(0,0,0,.25); border:1px solid rgba(255,255,255,.15); border-radius:12px; padding:10px 12px; resize:vertical"></textarea>
+            <span class="hint">The event plays in a tab of this site, so you can share it without signing in to the portal.</span>
+          </div>
+          <div class="field hidden" id="portalField">
+            <label style="display:flex; gap:10px; align-items:center; font-weight:600"><input type="checkbox" id="portalBox" style="width:20px;height:20px"> Attendees listen only inside <span id="portalName"></span></label>
+            <span class="hint">You get an embed code for the portal. The English link will not open anywhere else.</span>
+          </div>
           <div class="field hidden" id="voiceField">
             <label for="hvoice">English voice listeners will hear</label>
             <div class="row" style="flex-wrap:nowrap"><select id="hvoice" style="flex:1; min-width:0; font-size:17px; padding:13px"></select><button class="btn ghost" id="hvtest" type="button">&#9654; Listen</button></div>
@@ -94,12 +103,22 @@
     <div class="step locked" id="s2">
       <div class="num">2</div>
       <div>
-        <h2>Share the link</h2>
-        <p class="help">Send it on WhatsApp or email, put it in the YouTube description or Zoom chat, or show the QR code on screen.</p>
-        <div class="linkbig" id="link">&hellip;</div>
-        <div class="row" style="margin-top:14px">
-          <button class="btn" id="copyInvite">&#128203; Copy invitation message</button>
-          <button class="btn ghost" id="copy">Copy link only</button>
+        <h2 id="s2Title">Share the link</h2>
+        <p class="help" id="s2Help">Send it on WhatsApp or email, put it in the YouTube description or Zoom chat, or show the QR code on screen.</p>
+        <div id="publicShare">
+          <div class="linkbig" id="link">&hellip;</div>
+          <div class="row" style="margin-top:14px">
+            <button class="btn" id="copyInvite">&#128203; Copy invitation message</button>
+            <button class="btn ghost" id="copy">Copy link only</button>
+          </div>
+        </div>
+        <div id="portalShare" class="hidden">
+          <p class="help" style="margin-top:0">This event is for portal attendees only. Send this embed code to the portal team to place on the event page (next to the Vimeo video):</p>
+          <textarea id="embedCode" readonly rows="4" style="width:100%; font:13px/1.45 ui-monospace, Menlo, Consolas, monospace; color:inherit; background:rgba(0,0,0,.3); border:1px solid rgba(255,255,255,.15); border-radius:12px; padding:10px 12px"></textarea>
+          <div class="row" style="margin-top:10px">
+            <button class="btn" id="copyEmbed">&#128203; Copy embed code</button>
+            <a class="btn ghost" id="previewLink" target="_blank" rel="noopener">Preview what attendees see</a>
+          </div>
         </div>
       </div>
     </div>
@@ -117,6 +136,18 @@
           </select>
           <div class="muted" id="engineHelp" style="font-size:14px; margin-top:4px"></div>
         </div>
+        <div id="vimeoRow" class="hidden" style="margin:0 0 14px">
+          <button class="btn" id="openWatch" type="button">&#9654; Open the event video (Vimeo)</button>
+          <span class="muted" style="font-size:14px; margin-left:8px">Opens in a new tab. Play it there with sound on, then press Start and pick that tab.</span>
+        </div>
+        <details id="vimeoEdit" style="margin:0 0 14px">
+          <summary class="muted" style="cursor:pointer; font-size:15px">Vimeo video for this event</summary>
+          <div class="row" style="margin-top:8px; flex-wrap:nowrap">
+            <input type="text" id="vimeoLater" placeholder="Paste the Vimeo embed code or link" style="flex:1; min-width:0">
+            <button class="btn ghost small" id="vimeoSave" type="button">Save</button>
+          </div>
+          <span class="muted" id="vimeoMsg" style="font-size:14px"></span>
+        </details>
         <p class="help" id="tabHint">Open the event in another tab of this browser first (YouTube, or Zoom using <b>&ldquo;Join from your browser&rdquo;</b>). Then press Start, choose that tab, and switch on <b>&ldquo;Also share tab audio&rdquo;</b>.</p>
         <div class="row">
           <button class="btn huge" id="go">&#9679; Start translating</button>
@@ -176,6 +207,11 @@ let cfg = {};
 const sampleAudio = new Audio();
 getConfig().then(c => {
   cfg = c;
+  if (c.portals?.length) {
+    $('#portalField').classList.remove('hidden');
+    $('#portalName').textContent = c.portals.map(o => o.replace(/^https:\/\//, '')).join(' or ');
+    $('#portalBox').checked = true;   // private by default when a portal is set up
+  }
   if (c.needKey) {
     $('#keyField').classList.remove('hidden');
     try { $('#adminKey').value = localStorage.getItem('lt-admin-key') || ''; } catch {}
@@ -230,6 +266,8 @@ async function createRoom(extra = {}) {
   const body = { title: $('#title').value.trim(), slug: $('#slug').value.trim(), voice: $('#hvoice').value || undefined, ...extra };
   if ($('#when').value) body.startsAt = new Date($('#when').value).toISOString();
   if (cfg.needKey) body.adminKey = $('#adminKey').value;
+  if ($('#vimeoIn').value.trim()) body.vimeo = $('#vimeoIn').value.trim();
+  if (cfg.portals?.length && $('#portalBox').checked) body.portalOnly = true;
   const r = await fetch('/api/rooms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json();
   if (r.status === 401) { try { localStorage.removeItem('lt-admin-key'); } catch {} $('#adminKey').focus(); }
@@ -253,9 +291,34 @@ function showRoom() {
   $('#s1').classList.add('done'); $('#s2').classList.remove('locked'); $('#s3').classList.remove('locked');
   $('#roomCard').classList.remove('hidden'); $('#moreCard').classList.remove('hidden');
   $('#link').textContent = listenUrl();
+  const portal = !!room.portalOnly;
+  $('#publicShare').classList.toggle('hidden', portal);
+  $('#portalShare').classList.toggle('hidden', !portal);
+  $('#roomCard').classList.toggle('hidden', portal);
+  $('#s2Title').textContent = portal ? 'Put the English player in the portal' : 'Share the link';
+  $('#s2Help').classList.toggle('hidden', portal);
+  if (portal) {
+    $('#embedCode').value = '<iframe src="' + listenUrl() + '" title="English translation" style="width:100%;height:720px;border:0;border-radius:12px" ' +
+      'allow="autoplay; fullscreen; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>';
+    $('#previewLink').href = listenUrl() + '?key=' + encodeURIComponent(room.hostToken);
+  }
+  showVimeo();
   $('#code').textContent = location.host + '/r/' + room.code;
   $('#qr').src = 'https://api.qrserver.com/v1/create-qr-code/?size=480x480&margin=0&data=' + encodeURIComponent(listenUrl());
 }
+
+function showVimeo() {
+  const v = room?.vimeo;
+  $('#vimeoRow').classList.toggle('hidden', !v);
+  $('#vimeoMsg').textContent = v ? 'Set: Vimeo ' + (v.kind === 'event' ? 'event ' : 'video ') + v.id : 'Not set.';
+  if (v) $('#tabHint').innerHTML = 'Open the event video above, press play there with the sound on, then press Start, choose that tab, and switch on <b>&ldquo;Also share tab audio&rdquo;</b>.';
+}
+$('#openWatch').onclick = () => window.open('/watch?room=' + room.code + '&key=' + encodeURIComponent(room.hostToken), '_blank');
+$('#vimeoSave').onclick = () => {
+  $('#vimeoMsg').textContent = 'Saving...';
+  sendWs({ type: 'vimeo', embed: $('#vimeoLater').value.trim() });
+};
+$('#copyEmbed').onclick = () => copy($('#copyEmbed'), $('#embedCode').value, '&#128203; Copy embed code');
 
 async function copy(btn, text, label) {
   try { await navigator.clipboard.writeText(text); btn.textContent = '\u2713 Copied'; } catch { prompt('Copy this:', text); }
@@ -289,6 +352,10 @@ function connect() {
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (m.type === 'stats') $('#count').textContent = m.listeners;
+    if (m.type === 'vimeo') {
+      if (m.error) { $('#vimeoMsg').textContent = m.error; }
+      else { room.vimeo = m.vimeo; $('#vimeoLater').value = ''; showVimeo(); }
+    }
     if (m.type === 'stt' && scribe.on) onScribe(m);
     if (m.type === 'stt-ready') setRecog(m.engine === 'openai' ? 'OpenAI Realtime Translate (Hindi speech to English speech)' : 'ElevenLabs Scribe (high accuracy)');
     if (m.type === 'oai-hi' && scribe.on) $('#interim').textContent = '\u2026 ' + m.hi.slice(-160);

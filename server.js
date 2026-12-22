@@ -28,6 +28,9 @@ const CLAUDE_MODEL = process.env.CLAUDE_MODEL || 'claude-haiku-5-5';
 // Organiser passcode. When set, only people who know it can create event links (and so start
 // speech recognition, voices, video and the OpenAI engine on this server's keys).
 const ADMIN_KEY = process.env.ADMIN_KEY || '';
+// Sites allowed to embed the listener page of a "portal only" event, e.g. https://my-classic.heartfulness.org
+const PORTAL_ORIGINS = (process.env.PORTAL_ORIGINS || '').split(',').map(s => s.trim().replace(/\/+$/, ''))
+  .filter(s => /^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(s));
 const TTS_URL = process.env.TTS_URL || '';           // e.g. http://live-translate-tts:8000 (natural AI voice)
 // Optional premium voice: ElevenLabs. Set ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID in .env.
 const EL_KEY = process.env.ELEVENLABS_API_KEY || '';
@@ -85,14 +88,25 @@ const BUILD = (() => {
 })();
 console.log('Web build', BUILD);
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
-const ROUTES = { '/': 'index.html', '/host': 'host.html', '/solo': 'solo.html', '/test': 'test.html' };
+const ROUTES = { '/': 'index.html', '/host': 'host.html', '/solo': 'solo.html', '/test': 'test.html', '/watch': 'watch.html' };
 
 // ---------- rooms ----------
 // room: { code, hostToken, title, startsAt, created, expiresAt, live, history, interim, clients:Set }
 const rooms = new Map();
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const ROOMS_FILE = path.join(DATA_DIR, 'rooms.json');
-const RESERVED = new Set(['HOST', 'SOLO', 'TEST', 'API', 'WS', 'JOIN', 'ADMIN', 'NEW']);
+const RESERVED = new Set(['HOST', 'SOLO', 'TEST', 'API', 'WS', 'JOIN', 'ADMIN', 'NEW', 'WATCH']);
+
+// Vimeo source: keep only the ID (never the pasted HTML). Accepts an embed code or a link.
+function parseVimeo(input) {
+  const t = String(input || '').slice(0, 4000);
+  let m = t.match(/vimeo\.com\/event\/(\d{3,12})/i);
+  if (m) return { kind: 'event', id: m[1] };
+  m = t.match(/player\.vimeo\.com\/video\/(\d{3,12})(?:[^"'\s<>]*?[?&](?:amp;)?h=([0-9a-f]{6,20}))?/i)
+    || t.match(/(?<!player\.)vimeo\.com\/(\d{3,12})(?:\/([0-9a-f]{6,20}))?/i);
+  if (m) return { kind: 'video', id: m[1], ...(m[2] ? { h: m[2] } : {}) };
+  return null;
+}
 
 function newCode() {
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -109,7 +123,7 @@ function saveRooms() {
   saveTimer = setTimeout(() => {
     try {
       fs.mkdirSync(DATA_DIR, { recursive: true });
-      const out = [...rooms.values()].map(({ code, hostToken, title, startsAt, created, expiresAt, voice, cf }) => ({ code, hostToken, title, startsAt, created, expiresAt, voice, cf }));
+      const out = [...rooms.values()].map(({ code, hostToken, title, startsAt, created, expiresAt, voice, cf, vimeo, portalOnly }) => ({ code, hostToken, title, startsAt, created, expiresAt, voice, cf, vimeo, portalOnly }));
       fs.writeFileSync(ROOMS_FILE + '.tmp', JSON.stringify(out));
       fs.renameSync(ROOMS_FILE + '.tmp', ROOMS_FILE);
     } catch (e) { console.error('Could not save rooms:', e.message); }
@@ -161,6 +175,23 @@ function sweepRooms() {
   if (changed) saveRooms();
 }
 setInterval(sweepRooms, 60e3);
+
+// Only the organiser sees these: the Vimeo source (the stream is private to the portal) and portal setting.
+const hostExtras = (r) => ({ vimeo: r.vimeo || null, portalOnly: !!r.portalOnly });
+
+// A page load that the browser says is inside a frame on one of the portal sites.
+function fromPortal(req) {
+  const dest = req.headers['sec-fetch-dest'];
+  if (dest && dest !== 'iframe') return false;              // opened directly in a tab
+  let origin = '';
+  try { origin = new URL(req.headers.referer || '').origin; } catch {}
+  return PORTAL_ORIGINS.includes(origin);
+}
+const PORTAL_ONLY_PAGE = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+  '<title>Open through the portal</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b1022;color:#e8eefc;' +
+  'font:18px/1.5 system-ui,sans-serif;text-align:center;padding:24px}h1{font-size:26px;margin:0 0 10px}</style></head><body><div>' +
+  '<h1>Please open this through the portal</h1><p>The English translation of this event is available only to signed-in attendees.<br>' +
+  'Sign in to the portal and open the event page there.</p></div></body></html>';
 
 const publicRoom = (r) => ({ code: r.code, title: r.title, startsAt: r.startsAt || null, live: !!r.live, expiresAt: r.expiresAt, voice: roomVoice(r), voices: listenerVoices(r), naturalVoice: tts.ready, video: r.videoOn && r.cf ? r.cf.play : null });
 
@@ -381,7 +412,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
 
-  if (p === '/api/config') return json(res, 200, { claude: Boolean(CLAUDE_KEY), roomHours: LIMITS.roomHours, advanceDays: LIMITS.advanceDays, tts: { ready: tts.ready, voices: tts.voices, defaultVoice: DEFAULT_VOICE }, stt: STT_ON ? 'elevenlabs' : 'chrome', video: VIDEO_ON, openai: OAI_ON, needKey: Boolean(ADMIN_KEY) });
+  if (p === '/api/config') return json(res, 200, { claude: Boolean(CLAUDE_KEY), roomHours: LIMITS.roomHours, advanceDays: LIMITS.advanceDays, tts: { ready: tts.ready, voices: tts.voices, defaultVoice: DEFAULT_VOICE }, stt: STT_ON ? 'elevenlabs' : 'chrome', video: VIDEO_ON, openai: OAI_ON, needKey: Boolean(ADMIN_KEY), portals: PORTAL_ORIGINS });
 
   if (p === '/api/rooms' && req.method === 'POST') {
     sweepRooms();
@@ -416,15 +447,21 @@ const server = http.createServer(async (req, res) => {
       expiresAt: Math.max(startsAt || created + 2 * 86400e3, created) + LIMITS.roomHours * 3600e3,
       live: false, history: [], interim: null, clients: new Set(),
     };
+    if (body.vimeo) {
+      room.vimeo = parseVimeo(body.vimeo);
+      if (!room.vimeo) return json(res, 400, { error: 'That does not look like a Vimeo embed code or link.' });
+    }
+    if (body.portalOnly && PORTAL_ORIGINS.length) room.portalOnly = true;
     rooms.set(code, room); saveRooms();
-    return json(res, 200, { ...publicRoom(room), hostToken: room.hostToken });
+    return json(res, 200, { ...publicRoom(room), ...hostExtras(room), hostToken: room.hostToken });
   }
 
   if (p.startsWith('/api/rooms/') && req.method === 'GET') {
     const r = rooms.get(normCode(p.split('/')[3]));
     if (!r) return json(res, 404, { error: 'Room not found' });
     const key = url.searchParams.get('key');
-    return json(res, 200, { ...publicRoom(r), isHost: key ? key === r.hostToken : undefined });
+    const isHost = key ? key === r.hostToken : undefined;
+    return json(res, 200, { ...publicRoom(r), ...(isHost ? hostExtras(r) : {}), isHost });
   }
 
   const am = p.match(/^\/audio\/([A-Za-z0-9]+)\.mp3$/);
@@ -466,6 +503,17 @@ const server = http.createServer(async (req, res) => {
       if (e.message !== lastErr.msg || now - lastErr.at > 60e3) { console.error('Claude translation failed (falling back to Chrome translator):', e.message); lastErr = { msg: e.message, at: now }; }
       return json(res, 502, { error: 'upstream' });
     }
+  }
+
+  // listener page of a portal-only event: only inside the portal (or the organiser's preview)
+  const rm = p.match(/^\/r\/([A-Za-z0-9-]{3,24})$/);
+  const pr = rm && rooms.get(normCode(rm[1]));
+  if (pr && pr.portalOnly) {
+    if (url.searchParams.get('key') !== pr.hostToken && !fromPortal(req)) {
+      res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(PORTAL_ONLY_PAGE);
+    }
+    res.setHeader('Content-Security-Policy', "frame-ancestors 'self' " + PORTAL_ORIGINS.join(' '));
   }
 
   // static files
@@ -684,6 +732,12 @@ wss.on('connection', (ws, req) => {
   const room = rooms.get(normCode(q.get('room')));
   if (!room) { send(ws, { type: 'error', error: 'Room not found or it has ended.' }); return ws.close(); }
   ws.isHost = q.get('host') === room.hostToken;
+  // portal-only events: listener sockets must come from this site's own pages (the embedded player)
+  if (room.portalOnly && !ws.isHost) {
+    const host = req.headers.host || '';
+    let o = ''; try { o = new URL(req.headers.origin || '').host; } catch {}
+    if (o !== host) { send(ws, { type: 'error', error: 'Please open this through the portal.' }); return ws.close(); }
+  }
   room.clients.add(ws);
 
   send(ws, { type: 'hello', build: BUILD, ...publicRoom(room), history: room.history, interim: room.interim, isHost: ws.isHost });
@@ -726,6 +780,11 @@ wss.on('connection', (ws, req) => {
     } else if (m.type === 'final' && m.hi) {
       const line = addLine(room, m.hi, m.en);
       addSpeech(room, line);
+    } else if (m.type === 'vimeo') {
+      const v = m.embed ? parseVimeo(m.embed) : null;
+      if (m.embed && !v) return send(ws, { type: 'vimeo', error: 'That does not look like a Vimeo embed code or link.' });
+      room.vimeo = v; saveRooms();
+      send(ws, { type: 'vimeo', vimeo: v });
     } else if (m.type === 'voice' && VOICE_ID_RE.test(m.voice || '')) {
       room.voice = m.voice; saveRooms();
     } else if (m.type === 'clear') {
